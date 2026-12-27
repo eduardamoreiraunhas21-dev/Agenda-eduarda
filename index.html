@@ -199,25 +199,38 @@ function renderCalendario(){
  const b=document.createElement('button');b.className='calendar-day'+(isoDia===diaSelecionado?' selected':'');b.innerHTML=`${d}${qtd?`<small>${qtd} ${qtd===1?'atend.':'atend.'}</small>`:'<small>livre</small>'}`;b.onclick=()=>{diaSelecionado=isoDia;renderCalendario();renderDia()};el.append(b)}
  renderDia();
 }
+function intervaloAlmoco(atend){
+ const inicioBase=660,fimBase=780;
+ const atrasos=atend
+  .map(a=>({inicio:minutosHora(a.hora),fim:minutosHora(a.hora)+duracaoMinutos(a.duracao)}))
+  .filter(a=>a.inicio!==null&&a.inicio<inicioBase&&a.fim>inicioBase);
+ if(!atrasos.length)return {inicio:inicioBase,fim:fimBase,adiado:false};
+ const inicio=Math.max(inicioBase,...atrasos.map(a=>a.fim));
+ return {inicio,fim:inicio+90,adiado:true};
+}
 function renderDia(){
  const dia=new Date(diaSelecionado+'T12:00:00');$('diaTitulo').textContent='Dia '+diaSelecionado.split('-').reverse().join('/');
  const el=$('visaoDia');el.innerHTML='';
- const atend=atendimentosDia(diaSelecionado),janelas=[{ini:360,fim:690,nome:'Manhã · 06:00 às 11:30'},{ini:810,fim:1140,nome:'Tarde · 13:30 às 19:00'}];
+ const atend=atendimentosDia(diaSelecionado);
  if(dia.getDay()===0){el.innerHTML='<div class="slot">Domingo · sem expediente.</div>';return}
- el.insertAdjacentHTML('beforeend','<div class="calendar-legend"><span>● Horário ocupado</span><span>● Horário livre</span><span>Intervalo protegido: 11h30–13h30</span></div>');
+ const almoco=intervaloAlmoco(atend);
+ const janelas=[{ini:360,fim:660,nome:'Manhã · 06:00 às 11:00'},{ini:almoco.fim,fim:1140,nome:`Tarde · ${horaTexto(almoco.fim)} às 19:00`}];
+ el.insertAdjacentHTML('beforeend',`<div class="calendar-legend"><span>● Horário ocupado</span><span>● Horário livre</span><span>Intervalo: ${horaTexto(almoco.inicio)}–${horaTexto(almoco.fim)}</span></div>`);
+ if(almoco.adiado)el.insertAdjacentHTML('beforeend',`<div class="slot">Seu intervalo foi deslocado automaticamente para ${horaTexto(almoco.inicio)} às ${horaTexto(almoco.fim)}, porque um procedimento iniciado antes das 11h avançou sobre o horário de almoço.</div>`);
  janelas.forEach(j=>{
   let cursor=j.ini;el.insertAdjacentHTML('beforeend',`<p class="muted"><b>${j.nome}</b></p>`);
-  const nesta=atend.map(a=>({...a,start:minutosHora(a.hora),end:minutosHora(a.hora)+duracaoMinutos(a.duracao)})).filter(a=>a.start<j.fim&&a.end>j.ini);
+  const nesta=atend.map(a=>({...a,start:minutosHora(a.hora),end:minutosHora(a.hora)+duracaoMinutos(a.duracao)}))
+   .filter(a=>a.start<j.fim&&a.end>j.ini)
+   .sort((a,b)=>a.start-b.start);
   nesta.forEach(a=>{
-   if(a.start>cursor)el.insertAdjacentHTML('beforeend',`<div class="slot free">Livre · ${horaTexto(cursor)} às ${horaTexto(Math.min(a.start,j.fim))}</div>`);
+   const iniVisivel=Math.max(a.start,j.ini),fimVisivel=Math.min(a.end,j.fim);
+   if(iniVisivel>cursor)el.insertAdjacentHTML('beforeend',`<div class="slot free">Livre · ${horaTexto(cursor)} às ${horaTexto(iniVisivel)}</div>`);
    el.insertAdjacentHTML('beforeend',`<div class="slot busy"><strong>${horaTexto(a.start)}–${horaTexto(a.end)} · ${esc(a.nome)}</strong>${esc(a.servico)} · ${esc(a.status)}${a.duracao?' · '+esc(a.duracao):''}</div>`);
-   cursor=Math.max(cursor,a.end);
+   cursor=Math.max(cursor,fimVisivel);
   });
   if(cursor<j.fim)el.insertAdjacentHTML('beforeend',`<div class="slot free">Livre · ${horaTexto(cursor)} às ${horaTexto(j.fim)}</div>`);
   if(!nesta.length)el.insertAdjacentHTML('beforeend','<div class="slot free">Período totalmente livre.</div>');
  });
- const fora=atend.filter(a=>{const st=minutosHora(a.hora),en=st+duracaoMinutos(a.duracao);return en>690&&st<810});
- if(fora.length)el.insertAdjacentHTML('beforeend','<p class="muted">Procedimentos que avançam sobre o intervalo: continuam até o término, mas nenhum novo atendimento será iniciado entre 11h30 e 13h30.</p>');
 }
 $('mesAnterior').onclick=()=>{mesVisivel=new Date(mesVisivel.getFullYear(),mesVisivel.getMonth()-1,1);renderCalendario()};
 $('mesProximo').onclick=()=>{mesVisivel=new Date(mesVisivel.getFullYear(),mesVisivel.getMonth()+1,1);renderCalendario()};
@@ -270,7 +283,7 @@ $('quantidade').addEventListener('input',()=>atualizarQuantidadeEValor(true));
 $('quantidade').addEventListener('blur',()=>{if($('quantidade').value.trim()==='')$('quantidade').value=0;atualizarQuantidadeEValor(true)});
 $('selecionarContato').onclick=async()=>{const msg=$('contatoMsg');if(!('contacts' in navigator)||typeof navigator.contacts.select!=='function'){msg.textContent='A seleção de contatos não é compatível com este navegador ou modo de abertura. Digite o número com DDD.';return}try{const contatos=await navigator.contacts.select(['name','tel'],{multiple:false});if(!contatos.length)return;const c=contatos[0];if(c.name&&c.name[0])$('nome').value=c.name[0];if(c.tel&&c.tel[0])$('fone').value=c.tel[0].replace(/[^0-9+]/g,'');msg.textContent='Contato preenchido. Confira o número antes de salvar.'}catch(e){if(e.name!=='AbortError')msg.textContent='Não foi possível acessar os contatos. Você pode preencher manualmente.'}};
 $('limpar').onclick=()=>{$('form').reset();$('eid').value='';$('clienteId').value='';$('clienteSelecionada').value='';$('data').value=hoje();$('titulo').textContent='Novo agendamento';atualizarQuantidadeEValor(false)};
-$('form').onsubmit=e=>{e.preventDefault();let id=$('eid').value,item={id:id||String(Date.now())+'_'+Math.random(),nome:$('nome').value.trim(),fone:$('fone').value.trim(),clienteId:$('clienteId').value||'',servico:$('servico').value,formato:$('formatoAtendimento').value,quantidade:['Reposição de unha','Reforço de fissuras'].includes($('servico').value)?Math.max(0,Math.min(10,Number($('quantidade').value||0))):0,duracao:$('duracao').value.trim(),data:$('data').value,hora:$('hora').value,valor:Number($('valor').value||0),status:$('status').value,obs:$('obs').value.trim()};const ini=minutosHora(item.hora),fim=ini+duracaoMinutos(item.duracao);if(ini>=690&&ini<810){alert('O intervalo das 11h30 às 13h30 é reservado para descanso. Escolha outro horário.');return}let conflito=dados.find(a=>a.id!==id&&a.data===item.data&&!['Cancelado','Concluído'].includes(a.status)&&minutosHora(a.hora)!==null&&ini<minutosHora(a.hora)+duracaoMinutos(a.duracao)&&fim>minutosHora(a.hora));if(conflito&&!confirm(`Este atendimento se sobrepõe ao horário de ${conflito.nome} (${conflito.hora}, duração ${conflito.duracao||'não informada'}). Deseja salvar mesmo assim?`))return;if(id)dados=dados.map(a=>a.id===id?item:a);else dados.push(item);salvar();const destino=paginaRetornoAgendamento||'novo';$('form').reset();$('eid').value='';$('clienteId').value='';$('clienteSelecionada').value='';$('quantidade').value=1;$('data').value=hoje();$('titulo').textContent='Novo agendamento';atualizarQuantidadeEValor(false);$('fdata').value=hoje();aba(destino);if(destino==='novo'){atualizarSeletorClientes();$('data').value=hoje()}else if(destino==='clientes'){listarClientes()}else if(destino==='agenda'){lista()}};
+$('form').onsubmit=e=>{e.preventDefault();let id=$('eid').value,item={id:id||String(Date.now())+'_'+Math.random(),nome:$('nome').value.trim(),fone:$('fone').value.trim(),clienteId:$('clienteId').value||'',servico:$('servico').value,formato:$('formatoAtendimento').value,quantidade:['Reposição de unha','Reforço de fissuras'].includes($('servico').value)?Math.max(0,Math.min(10,Number($('quantidade').value||0))):0,duracao:$('duracao').value.trim(),data:$('data').value,hora:$('hora').value,valor:Number($('valor').value||0),status:$('status').value,obs:$('obs').value.trim()};const ini=minutosHora(item.hora),fim=ini+duracaoMinutos(item.duracao),atendDia=dados.filter(a=>a.id!==id&&a.data===item.data&&!['Cancelado','Concluído'].includes(a.status)&&minutosHora(a.hora)!==null),almoco=intervaloAlmoco(atendDia);if(ini>=almoco.inicio&&ini<almoco.fim){alert(`Seu intervalo está reservado das ${horaTexto(almoco.inicio)} às ${horaTexto(almoco.fim)}. Escolha outro horário.`);return}if(ini>=660&&ini<almoco.fim){alert(`Não é possível iniciar atendimento durante o período reservado para almoço (${horaTexto(almoco.inicio)} às ${horaTexto(almoco.fim)}).`);return}let conflito=dados.find(a=>a.id!==id&&a.data===item.data&&!['Cancelado','Concluído'].includes(a.status)&&minutosHora(a.hora)!==null&&ini<minutosHora(a.hora)+duracaoMinutos(a.duracao)&&fim>minutosHora(a.hora));if(conflito&&!confirm(`Este atendimento se sobrepõe ao horário de ${conflito.nome} (${conflito.hora}, duração ${conflito.duracao||'não informada'}). Deseja salvar mesmo assim?`))return;if(id)dados=dados.map(a=>a.id===id?item:a);else dados.push(item);salvar();const destino=paginaRetornoAgendamento||'novo';$('form').reset();$('eid').value='';$('clienteId').value='';$('clienteSelecionada').value='';$('quantidade').value=1;$('data').value=hoje();$('titulo').textContent='Novo agendamento';atualizarQuantidadeEValor(false);$('fdata').value=hoje();aba(destino);if(destino==='novo'){atualizarSeletorClientes();$('data').value=hoje()}else if(destino==='clientes'){listarClientes()}else if(destino==='agenda'){lista()}};
 function iso(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 function resumo(){
  const de=$('resumoDe').value||hoje(),ate=$('resumoAte').value||hoje();
